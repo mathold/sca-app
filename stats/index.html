@@ -93,8 +93,8 @@ table.tbl td:nth-child(2),table.tbl th:nth-child(2){text-align:left}
 table.tbl td.num,table.tbl th.num{text-align:right}
 table.tbl .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 /* ตาราง "ใครใช้บ้างรายวัน" — แถวรวมของแต่ละวัน + เส้นคั่นวัน */
-#who tr.sumrow td{background:var(--card-2,rgba(127,127,127,.09));border-bottom:2px solid var(--line)}
-#who td:first-child{vertical-align:top;white-space:nowrap}
+#who tr.sumrow td,#whom tr.sumrow td{background:var(--card-2,rgba(127,127,127,.09));border-bottom:2px solid var(--line)}
+#who td:first-child,#whom td:first-child{vertical-align:top;white-space:nowrap}
 .muted{color:var(--text-muted);font-size:12.5px}
 a{color:var(--series-1)}
 .hide{display:none}
@@ -177,6 +177,17 @@ a{color:var(--series-1)}
         <p class="muted" style="margin:8px 2px 10px">
           ใหม่สุดอยู่บน · แสดงเฉพาะวันที่มีการใช้งาน · <b>เครื่อง</b> = จำนวนเครื่องที่ไม่ซ้ำกันในวันนั้น ·
           <b>ครั้ง</b> = จำนวนการใช้งานจริง
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="sec">Ceph Protractor — ยอดรวมทั้งเดือน ต่อเครื่อง</h2>
+      <div class="chart-card">
+        <div class="scroller"><table class="tbl" id="whom"></table></div>
+        <p class="muted" style="margin:8px 2px 10px">
+          เฉพาะ Ceph Protractor · ย้อนหลัง 1 ปี · เดือนใหม่สุดอยู่บน · <b>ครั้ง</b> = จำนวนการใช้งานจริง ·
+          <b>เคส</b> = จำนวนครั้งที่ดาวน์โหลดตาราง SCA · <b>วันที่ใช้</b> = เดือนนั้นเครื่องนี้ใช้กี่วัน
         </p>
       </div>
     </section>
@@ -344,6 +355,7 @@ async function load(){
     drawPeriods(a, c, k);
     drawDevices(d.devices || []);
     drawWho(d.dailyWho);
+    drawWhoMonth(d.monthlyWho);
     DAILY = d.daily || [];
     drawDays(DAILY);
     drawChart(DAILY);
@@ -553,6 +565,39 @@ function drawWho(days){
   el.innerHTML =
     '<thead><tr><th>วันที่</th><th>ใครใช้ (ชื่อเครื่อง)</th>' +
     '<th class="num">ครั้ง</th><th class="num">เคส</th></tr></thead><tbody>' + body + '</tbody>';
+}
+
+// Ceph Protractor — ยอดรวมทั้งเดือน ต่อเครื่อง
+const TH_MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function drawWhoMonth(months){
+  const el = $('whom');
+  if (!months) {
+    el.innerHTML = '<tbody><tr><td class="muted" style="padding:14px">' +
+      'ตัวนับยังเป็นรุ่นเก่า — ต้อง Deploy counter.gs เวอร์ชันใหม่ก่อน ตารางนี้ถึงจะมีข้อมูล</td></tr></tbody>';
+    return;
+  }
+  const used = months.filter(m => (m.devs || []).length);
+  if (!used.length) {
+    el.innerHTML = '<tbody><tr><td class="muted" style="padding:14px">ยังไม่มีการใช้งาน Ceph Protractor ในรอบ 1 ปี</td></tr></tbody>';
+    return;
+  }
+  const body = used.slice().reverse().map(m => {
+    const [y, mm] = m.month.split('-');
+    const label = TH_MON[parseInt(mm, 10) - 1] + ' ' + y;
+    const sumO = m.devs.reduce((s, x) => s + (x.opens || 0), 0);
+    const sumC = m.devs.reduce((s, x) => s + (x.cases || 0), 0);
+    return m.devs.map((x, i) =>
+      (i === 0 ? `<tr><td rowspan="${m.devs.length + 1}">${label}</td>` : '<tr>') +
+      `<td>${x.name ? esc(x.name) : '<span class="muted mono">' + esc(x.id) + '</span>'}</td>` +
+      `<td class="num">${x.opens || 0}</td><td class="num">${x.cases || 0}</td>` +
+      `<td class="num">${x.days || 0}</td></tr>`).join('') +
+      `<tr class="sumrow"><td><b>รวมทั้งเดือน</b> (${m.devs.length} เครื่อง)</td>` +
+      `<td class="num"><b>${sumO}</b></td><td class="num"><b>${sumC}</b></td><td class="num">—</td></tr>`;
+  }).join('');
+  el.innerHTML =
+    '<thead><tr><th>เดือน</th><th>ใครใช้ (ชื่อเครื่อง)</th>' +
+    '<th class="num">ครั้ง</th><th class="num">เคส</th><th class="num">วันที่ใช้</th></tr></thead><tbody>' +
+    body + '</tbody>';
 }
 
 function drawTable(rows){

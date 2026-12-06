@@ -64,7 +64,7 @@ function stats_() {
 
   var APPS = ['sca', 'ceph', 'stock'];
   var out = { updated: Utilities.formatDate(new Date(), TZ, 'd/M/yyyy HH:mm'),
-              apps: {}, daily: [], dailyWho: [], devices: [] };
+              apps: {}, daily: [], dailyWho: [], monthlyWho: [], devices: [] };
   var dev = {};                       // รหัสเครื่อง -> จำนวนครั้งที่ใช้จริงแยกตามแอป
   var names = {};                     // รหัสเครื่อง -> ชื่อที่ผู้ใช้ตั้ง (event 'name' หรือแนบมากับการใช้งาน)
   var u = {};
@@ -80,6 +80,7 @@ function stats_() {
   var perDay = {};
   var perDayOpens = {};               // วัน -> แอป -> จำนวนครั้งที่ใช้จริง (ตารางรายวัน)
   var perDayDev = {};                 // วัน -> เครื่อง -> ใช้ Ceph กี่ครั้ง/กี่เคส (ตาราง "ใครใช้บ้าง")
+  var perMonDev = {};                 // เดือน -> เครื่อง -> ใช้ Ceph กี่ครั้ง/กี่เคส/กี่วัน (ยอดรวมทั้งเดือน)
 
   rows.forEach(function (r) {
     var day = dayKey(r[1]), app = String(r[2]), ev = String(r[3]),
@@ -122,6 +123,16 @@ function stats_() {
       if (sid) uu.dl[sid] = 1;
     }
     if (ev === 'calc') { o.calc++; if (sid) uu.calc[sid] = 1; }
+    // ยอดรวมรายเดือนต่อเครื่อง (เฉพาะ ceph · ย้อนหลัง 1 ปี) — ไม่จำกัด 30 วันเหมือนตารางรายวัน
+    if (sid && ev === 'open' && app === 'ceph' && day >= d365) {
+      var mon = day.slice(0, 7);
+      if (!perMonDev[mon]) perMonDev[mon] = {};
+      if (!perMonDev[mon][sid]) perMonDev[mon][sid] = { id: sid, opens: 0, cases: 0, days: {} };
+      var pm = perMonDev[mon][sid];
+      pm.opens++;
+      pm.days[day] = 1;                           // กี่วันที่เครื่องนี้ใช้ในเดือนนั้น
+      if (detail === 'xlsx') pm.cases++;          // ดาวน์โหลดตาราง SCA = 1 เคส
+    }
     if (day >= d30) {
       if (!perDay[day]) {
         perDay[day] = {};
@@ -174,6 +185,16 @@ function stats_() {
       return o;
     }).sort(function (a, b) { return b.opens - a.opens; });
     out.dailyWho.push({ date: d, devs: devs });
+  });
+
+  Object.keys(perMonDev).sort().forEach(function (m) {
+    var devs = Object.keys(perMonDev[m]).map(function (k) {
+      var o = perMonDev[m][k];
+      o.days = Object.keys(o.days).length;
+      if (names[k]) o.name = names[k];
+      return o;
+    }).sort(function (a, b) { return b.opens - a.opens; });
+    out.monthlyWho.push({ month: m, devs: devs });
   });
   return out;
 }
