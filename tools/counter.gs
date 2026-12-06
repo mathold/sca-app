@@ -64,7 +64,7 @@ function stats_() {
 
   var APPS = ['sca', 'ceph', 'stock'];
   var out = { updated: Utilities.formatDate(new Date(), TZ, 'd/M/yyyy HH:mm'),
-              apps: {}, daily: [], devices: [] };
+              apps: {}, daily: [], dailyWho: [], devices: [] };
   var dev = {};                       // รหัสเครื่อง -> จำนวนครั้งที่ใช้จริงแยกตามแอป
   var names = {};                     // รหัสเครื่อง -> ชื่อที่ผู้ใช้ตั้ง (event 'name' หรือแนบมากับการใช้งาน)
   var u = {};
@@ -79,6 +79,7 @@ function stats_() {
   });
   var perDay = {};
   var perDayOpens = {};               // วัน -> แอป -> จำนวนครั้งที่ใช้จริง (ตารางรายวัน)
+  var perDayDev = {};                 // วัน -> เครื่อง -> ใช้ Ceph กี่ครั้ง/กี่เคส (ตาราง "ใครใช้บ้าง")
 
   rows.forEach(function (r) {
     var day = dayKey(r[1]), app = String(r[2]), ev = String(r[3]),
@@ -129,6 +130,14 @@ function stats_() {
       if (sid) perDay[day][app][sid] = 1;
       if (!perDayOpens[day]) perDayOpens[day] = {};
       if (ev === 'open') perDayOpens[day][app] = (perDayOpens[day][app] || 0) + 1;
+      // ใครใช้ Ceph Protractor บ้างในวันนั้น + กี่ครั้ง + กี่เคส (เฉพาะ ceph เท่านั้น)
+      if (sid && ev === 'open' && app === 'ceph') {
+        if (!perDayDev[day]) perDayDev[day] = {};
+        if (!perDayDev[day][sid]) perDayDev[day][sid] = { id: sid, opens: 0, cases: 0 };
+        var pd = perDayDev[day][sid];
+        pd.opens++;
+        if (detail === 'xlsx') pd.cases++;        // ดาวน์โหลดตาราง SCA = 1 เคส
+      }
     }
   });
 
@@ -156,6 +165,15 @@ function stats_() {
       row[a + '_opens'] = (perDayOpens[d] || {})[a] || 0; // จำนวนครั้ง
     });
     out.daily.push(row);
+  });
+
+  Object.keys(perDayDev).sort().forEach(function (d) {
+    var devs = Object.keys(perDayDev[d]).map(function (k) {
+      var o = perDayDev[d][k];
+      if (names[k]) o.name = names[k];
+      return o;
+    }).sort(function (a, b) { return b.opens - a.opens; });
+    out.dailyWho.push({ date: d, devs: devs });
   });
   return out;
 }
