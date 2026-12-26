@@ -94,6 +94,8 @@ table.tbl td.num,table.tbl th.num{text-align:right}
 table.tbl .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 /* ตาราง "ใครใช้บ้างรายวัน" — แถวรวมของแต่ละวัน + เส้นคั่นวัน */
 #who tr.sumrow td,#whom tr.sumrow td{background:var(--card-2,rgba(127,127,127,.09));border-bottom:2px solid var(--line)}
+#whom tr.totrow td{background:rgba(255,149,0,.10)}
+#whom tr.totrow td:first-child{font-size:15px}
 #who td:first-child,#whom td:first-child{vertical-align:top;white-space:nowrap}
 .muted{color:var(--text-muted);font-size:12.5px}
 a{color:var(--series-1)}
@@ -134,18 +136,19 @@ a{color:var(--series-1)}
         <div class="scroller"><table class="tbl" id="who"></table></div>
         <p class="muted" style="margin:8px 2px 10px">
           เฉพาะ Ceph Protractor · ใหม่สุดอยู่บน · <b>ครั้ง</b> = จำนวนการใช้งานจริง (กดคัดลอก/ดาวน์โหลด) ·
-          <b>เคส</b> = จำนวนครั้งที่ดาวน์โหลดตาราง SCA · เครื่องที่ยังไม่ได้ตั้งชื่อจะขึ้นรหัสเครื่องแทน
+          <b>เคส</b> = จำนวนครั้งที่ดาวน์โหลดตาราง SCA · เครื่องหลายตัวของคนเดียวกันรวมเป็นคนเดียวแล้ว
         </p>
       </div>
     </section>
 
     <section>
-      <h2 class="sec">Ceph Protractor — ยอดรวมทั้งเดือน ต่อเครื่อง</h2>
+      <h2 class="sec">Ceph Protractor — หมอแต่ละคนทำไปกี่เคส (แยกรายเดือน)</h2>
       <div class="chart-card">
         <div class="scroller"><table class="tbl" id="whom"></table></div>
         <p class="muted" style="margin:8px 2px 10px">
-          เฉพาะ Ceph Protractor · ย้อนหลัง 1 ปี · เดือนใหม่สุดอยู่บน · <b>ครั้ง</b> = จำนวนการใช้งานจริง ·
-          <b>เคส</b> = จำนวนครั้งที่ดาวน์โหลดตาราง SCA · <b>วันที่ใช้</b> = เดือนนั้นเครื่องนี้ใช้กี่วัน
+          เฉพาะ Ceph Protractor · ย้อนหลัง 1 ปี · แถวบนสุดคือยอดรวมทุกเดือน · <b>ครั้ง</b> = จำนวนการใช้งานจริง ·
+          <b>เคส</b> = จำนวนครั้งที่ดาวน์โหลดตาราง SCA · <b>วันที่ใช้</b> = ใช้ไปกี่วัน ·
+          เครื่องหลายตัวของคนเดียวกันรวมเป็นคนเดียวแล้ว (ชื่อเครื่องอยู่ในวงเล็บ)
         </p>
       </div>
     </section>
@@ -393,15 +396,19 @@ function esc(t){
 }
 
 function drawDevices(list){
+  // eslint-disable-next-line no-param-reassign
   const el = $('devices');
   if (!list.length) {
     el.innerHTML = '<tbody><tr><td class="muted" style="padding:14px">ยังไม่มีข้อมูลการใช้งาน</td></tr></tbody>';
     return;
   }
+  // รวม = SCA + Ceph เท่านั้น (ไม่นับกราฟหุ้นที่เลิกแสดงแล้ว) · ตัดเครื่องที่ไม่เคยใช้ 2 แอปนี้ออก
+  list = list.filter(d => (d.sca || 0) + (d.ceph || 0) > 0)
+             .sort((a, b) => ((b.sca || 0) + (b.ceph || 0)) - ((a.sca || 0) + (a.ceph || 0)));
   const rows = list.map((d, i) =>
     `<tr><td>${i + 1}</td><td>${d.name ? esc(d.name) : '<span class="muted">—</span>'}</td><td class="mono">${d.id}</td>` +
     `<td class="num">${d.sca || 0}</td><td class="num">${d.ceph || 0}</td>` +
-    `<td class="num"><b>${d.total || 0}</b></td>` +
+    `<td class="num"><b>${(d.sca || 0) + (d.ceph || 0)}</b></td>` +
     `<td class="mono">${d.first || '-'}</td><td class="mono">${d.last || '-'}</td></tr>`).join('');
   el.innerHTML =
     '<thead><tr><th>#</th><th>ชื่อเครื่อง</th><th>รหัสเครื่อง</th><th class="num">SCA</th><th class="num">Ceph</th>' +
@@ -525,6 +532,47 @@ function drawDays(rows){
 }
 const APP_KEYS = ['sca', 'ceph'];
 
+/* เครื่องหลายตัวที่เป็นคนเดียวกัน — รวมยอดให้เป็นคนเดียว
+   แก้ตรงนี้ได้เลยเมื่อมีคนใหม่: 'ชื่อเครื่องที่ตั้งไว้ในแอป': 'ชื่อหมอ'   */
+const PERSON_BY_NAME = {
+  'ผิ่น': 'หมอผิ่น',
+  'หมอผิ่น ทดสอบ': 'หมอผิ่น',
+  'Pin': 'หมอผิ่น',
+  'George': 'George',
+  'Som น.ส.ภูรัชญา ทองศรี': 'Som',
+};
+const PERSON_BY_ID = {};        // เครื่องที่ยังไม่ได้ตั้งชื่อ แต่รู้ว่าเป็นของใคร: 'รหัสเครื่อง': 'ชื่อหมอ'
+const NO_NAME = 'ยังไม่ได้ตั้งชื่อเครื่อง';
+
+function personOf(d){
+  return PERSON_BY_ID[d.id] || (d.name ? (PERSON_BY_NAME[d.name] || d.name) : NO_NAME);
+}
+
+// รวมเครื่องของคนเดียวกันเป็นแถวเดียว · คืนรายการเรียงตามจำนวนครั้ง
+function byPerson(devs, monthKey){
+  const m = new Map();
+  (devs || []).forEach(d => {
+    const k = personOf(d);
+    if (!m.has(k)) m.set(k, { person: k, opens: 0, cases: 0, dayset: new Set(), machines: [] });
+    const o = m.get(k);
+    o.opens += d.opens || 0;
+    o.cases += d.cases || 0;
+    // วันที่ใช้ — ไม่นับซ้ำเมื่อคนเดียวกันใช้หลายเครื่องในวันเดียวกัน
+    if (d.dayList) d.dayList.forEach(day => o.dayset.add(monthKey + '-' + day));
+    else for (let i = 0; i < (d.days || 0); i++) o.dayset.add(monthKey + '#' + d.id + i);  // ตัวนับรุ่นเก่า
+    if (d.name && d.name !== k) o.machines.push(d.name);
+    else if (!d.name && k !== NO_NAME) o.machines.push(d.id.slice(0, 8));
+  });
+  return [...m.values()].map(o => ({ ...o, days: o.dayset.size }))
+    .sort((a, b) => b.cases - a.cases || b.opens - a.opens);
+}
+
+// ชื่อเครื่องกำกับ เมื่อคนคนนั้นใช้หลายเครื่อง
+function machineNote(x){
+  return x.machines.length > 1
+    ? ` <span class="muted" style="font-size:12px">(${x.machines.map(esc).join(' · ')})</span>` : '';
+}
+
 // Ceph Protractor — แต่ละวันใครใช้บ้าง กี่ครั้ง กี่เคส
 function drawWho(days){
   const el = $('who');
@@ -541,17 +589,18 @@ function drawWho(days){
   const wd = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
   const body = used.slice().reverse().map(d => {
     const day = wd[new Date(d.date + 'T00:00:00').getDay()];
-    const sumO = d.devs.reduce((s, x) => s + (x.opens || 0), 0);
-    const sumC = d.devs.reduce((s, x) => s + (x.cases || 0), 0);
-    return d.devs.map((x, i) =>
-      (i === 0 ? `<tr><td class="mono" rowspan="${d.devs.length + 1}">${day} ${thDate(d.date)}</td>` : '<tr>') +
-      `<td>${x.name ? esc(x.name) : '<span class="muted mono">' + esc(x.id) + '</span>'}</td>` +
-      `<td class="num">${x.opens || 0}</td><td class="num">${x.cases || 0}</td></tr>`).join('') +
-      `<tr class="sumrow"><td><b>รวมทั้งวัน</b> (${d.devs.length} เครื่อง)</td>` +
+    const ppl = byPerson(d.devs, d.date);
+    const sumO = ppl.reduce((s, x) => s + x.opens, 0);
+    const sumC = ppl.reduce((s, x) => s + x.cases, 0);
+    return ppl.map((x, i) =>
+      (i === 0 ? `<tr><td class="mono" rowspan="${ppl.length + 1}">${day} ${thDate(d.date)}</td>` : '<tr>') +
+      `<td>${x.person === NO_NAME ? '<span class="muted">' + NO_NAME + '</span>' : esc(x.person)}${machineNote(x)}</td>` +
+      `<td class="num">${x.opens}</td><td class="num">${x.cases}</td></tr>`).join('') +
+      `<tr class="sumrow"><td><b>รวมทั้งวัน</b> (${ppl.length} คน)</td>` +
       `<td class="num"><b>${sumO}</b></td><td class="num"><b>${sumC}</b></td></tr>`;
   }).join('');
   el.innerHTML =
-    '<thead><tr><th>วันที่</th><th>ใครใช้ (ชื่อเครื่อง)</th>' +
+    '<thead><tr><th>วันที่</th><th>ใครใช้</th>' +
     '<th class="num">ครั้ง</th><th class="num">เคส</th></tr></thead><tbody>' + body + '</tbody>';
 }
 
@@ -569,21 +618,38 @@ function drawWhoMonth(months){
     el.innerHTML = '<tbody><tr><td class="muted" style="padding:14px">ยังไม่มีการใช้งาน Ceph Protractor ในรอบ 1 ปี</td></tr></tbody>';
     return;
   }
-  const body = used.slice().reverse().map(m => {
-    const [y, mm] = m.month.split('-');
-    const label = TH_MON[parseInt(mm, 10) - 1] + ' ' + y;
-    const sumO = m.devs.reduce((s, x) => s + (x.opens || 0), 0);
-    const sumC = m.devs.reduce((s, x) => s + (x.cases || 0), 0);
-    return m.devs.map((x, i) =>
-      (i === 0 ? `<tr><td rowspan="${m.devs.length + 1}">${label}</td>` : '<tr>') +
-      `<td>${x.name ? esc(x.name) : '<span class="muted mono">' + esc(x.id) + '</span>'}</td>` +
-      `<td class="num">${x.opens || 0}</td><td class="num">${x.cases || 0}</td>` +
+  const rowsOf = (label, ppl, sumLabel, cls) => {
+    const sumO = ppl.reduce((s, x) => s + x.opens, 0);
+    const sumC = ppl.reduce((s, x) => s + x.cases, 0);
+    return ppl.map((x, i) =>
+      (i === 0 ? `<tr${cls}><td rowspan="${ppl.length + 1}">${label}</td>` : `<tr${cls}>`) +
+      `<td>${x.person === NO_NAME ? '<span class="muted">' + NO_NAME + '</span>' : esc(x.person)}${machineNote(x)}</td>` +
+      `<td class="num">${x.opens}</td><td class="num">${x.cases}</td>` +
       `<td class="num">${x.days || 0}</td></tr>`).join('') +
-      `<tr class="sumrow"><td><b>รวมทั้งเดือน</b> (${m.devs.length} เครื่อง)</td>` +
+      `<tr class="sumrow"${cls}><td><b>${sumLabel}</b> (${ppl.length} คน)</td>` +
       `<td class="num"><b>${sumO}</b></td><td class="num"><b>${sumC}</b></td><td class="num">—</td></tr>`;
-  }).join('');
+  };
+
+  // รวมทุกเดือน (บนสุด)
+  const allMap = new Map();
+  used.forEach(m => byPerson(m.devs, m.month).forEach(x => {
+    if (!allMap.has(x.person)) allMap.set(x.person, { person: x.person, opens: 0, cases: 0, dayset: new Set(), machines: [] });
+    const o = allMap.get(x.person);
+    o.opens += x.opens; o.cases += x.cases;
+    x.dayset.forEach(v => o.dayset.add(v));
+    x.machines.forEach(n => { if (!o.machines.includes(n)) o.machines.push(n); });
+  }));
+  const all = [...allMap.values()].map(o => ({ ...o, days: o.dayset.size }))
+    .sort((a, b) => b.cases - a.cases || b.opens - a.opens);
+
+  const body =
+    rowsOf('<b>รวมทุกเดือน</b>', all, 'รวมทั้งหมด', ' class="totrow"') +
+    used.slice().reverse().map(m => {
+      const [y, mm] = m.month.split('-');
+      return rowsOf(TH_MON[parseInt(mm, 10) - 1] + ' ' + y, byPerson(m.devs, m.month), 'รวมทั้งเดือน', '');
+    }).join('');
   el.innerHTML =
-    '<thead><tr><th>เดือน</th><th>ใครใช้ (ชื่อเครื่อง)</th>' +
+    '<thead><tr><th>เดือน</th><th>หมอ (ชื่อเครื่องที่ใช้)</th>' +
     '<th class="num">ครั้ง</th><th class="num">เคส</th><th class="num">วันที่ใช้</th></tr></thead><tbody>' +
     body + '</tbody>';
 }

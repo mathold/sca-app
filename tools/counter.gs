@@ -130,7 +130,7 @@ function stats_() {
       if (!perMonDev[mon][sid]) perMonDev[mon][sid] = { id: sid, opens: 0, cases: 0, days: {} };
       var pm = perMonDev[mon][sid];
       pm.opens++;
-      pm.days[day] = 1;                           // กี่วันที่เครื่องนี้ใช้ในเดือนนั้น
+      pm.days[day.slice(8)] = 1;                  // วันที่ (ในเดือน) ที่เครื่องนี้ใช้
       if (detail === 'xlsx') pm.cases++;          // ดาวน์โหลดตาราง SCA = 1 เคส
     }
     if (day >= d30) {
@@ -190,7 +190,8 @@ function stats_() {
   Object.keys(perMonDev).sort().forEach(function (m) {
     var devs = Object.keys(perMonDev[m]).map(function (k) {
       var o = perMonDev[m][k];
-      o.days = Object.keys(o.days).length;
+      o.dayList = Object.keys(o.days).sort();     // วันที่ใช้ — ให้หน้า stats รวมหลายเครื่องของคนเดียวกันได้
+      o.days = o.dayList.length;
       if (names[k]) o.name = names[k];
       return o;
     }).sort(function (a, b) { return b.opens - a.opens; });
